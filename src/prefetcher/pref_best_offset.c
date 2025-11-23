@@ -373,10 +373,8 @@ void pref_best_offset_done(void) {
     return;
   }
 
-  for (uns proc_id = 0; proc_id < NUM_CORES; proc_id++) {
-    pref_best_offset_per_core_done(proc_id);
-  }
-
+  /* Note: per_core_done is already called by the framework for each core,
+   * so we only need to free the global array here */
   free(best_offset_hwp);
   best_offset_hwp = NULL;
 }

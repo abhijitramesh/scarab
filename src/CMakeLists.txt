@@ -51,7 +51,7 @@ if(DEFINED ENV{SCARAB_ENABLE_PT_MEMTRACE})
 endif()
 
 set(srcs)
-foreach(dir IN LISTS scarab_dirs) 
+foreach(dir IN LISTS scarab_dirs)
     file(GLOB dir_srcs
       ${dir}/*.h
       ${dir}/*.cc
