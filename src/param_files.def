@@ -46,4 +46,5 @@
 #include "prefetcher/pref_2dc.param.def"
 #include "prefetcher/pref_markov.param.def"
 #include "prefetcher/pref_best_offset.param.def"
+#include "prefetcher/pref_nextline.param.def"
 #include "prefetcher/pref_sandbox.param.def"

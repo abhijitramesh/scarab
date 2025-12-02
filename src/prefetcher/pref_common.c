@@ -57,6 +57,7 @@
 #include "prefetcher/pref_best_offset.h"
 #include "prefetcher/pref_ghb.h"
 #include "prefetcher/pref_markov.h"
+#include "prefetcher/pref_nextline.h"
 #include "prefetcher/pref_phase.h"
 #include "prefetcher/pref_sandbox.h"
 
