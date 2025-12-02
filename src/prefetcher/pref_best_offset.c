@@ -25,7 +25,15 @@
  *
  * This prefetcher learns which fixed offset produces the most timely prefetches
  * by testing candidate offsets and scoring them based on hits in a Recent
- * Requests table.
+ * Requests (RR) table.
+ *
+ * Key features:
+ * - Tests 80 candidate offsets: alternating ±1, ±2, ..., ±40 (symmetric forward/backward)
+ * - Dual-bank RR table design with XOR-based hashing to reduce collisions
+ * - Delay queue (60 cycles) simulates memory latency for timeliness testing
+ * - Left bank: Receives entries after delay (tests "would this prefetch have been timely?")
+ * - Right bank: Receives entries immediately on misses (tracks recent accesses)
+ * - Continuous learning: Tests one offset per access, selects best after each round
  */
 
 #include "debug/debug_macros.h"
@@ -43,24 +51,32 @@
 /* Global prefetcher state - one per core */
 static Pref_Best_Offset* best_offset_hwp = NULL;
 
-/* Candidate offsets to test (46 total: -40 to -1 and 1 to 40) */
+/* Candidate offsets to test (80 total: alternating positive/negative from 1 to 40)
+ * Pattern: 1, -1, 2, -2, 3, -3, ..., 40, -40
+ * This provides symmetric forward/backward prefetching capability as per the paper.
+ */
 static const int candidate_offsets[BEST_OFFSET_OFFSETS] = {
-  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
-  21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
-  -1, -2, -3, -4, -5, -6
+  1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6, 7, -7, 8, -8, 9, -9, 10, -10,
+  11, -11, 12, -12, 13, -13, 14, -14, 15, -15, 16, -16, 17, -17, 18, -18, 19, -19, 20, -20,
+  21, -21, 22, -22, 23, -23, 24, -24, 25, -25, 26, -26, 27, -27, 28, -28, 29, -29, 30, -30,
+  31, -31, 32, -32, 33, -33, 34, -34, 35, -35, 36, -36, 37, -37, 38, -38, 39, -39, 40, -40
 };
 
 /**************************************************************************************/
 /* Helper Functions */
 
-/* Hash function for left bank of RR table */
+/* Hash function for left bank of RR table
+ * Uses XOR-based hashing for better distribution (as per reference implementation)
+ */
 static inline uns rr_hash_left(Addr line_addr) {
-  return (uns)(line_addr % PREF_BEST_OFFSET_RR_ENTRIES);
+  return (uns)((line_addr ^ (line_addr >> 6)) & (PREF_BEST_OFFSET_RR_ENTRIES - 1));
 }
 
-/* Hash function for right bank of RR table */
+/* Hash function for right bank of RR table
+ * Uses different XOR pattern for the second bank to reduce collisions
+ */
 static inline uns rr_hash_right(Addr line_addr) {
-  return (uns)((line_addr >> 1) % PREF_BEST_OFFSET_RR_ENTRIES);
+  return (uns)((line_addr ^ (line_addr >> 12)) & (PREF_BEST_OFFSET_RR_ENTRIES - 1));
 }
 
 /* Extract tag for RR table entry */
@@ -288,32 +304,38 @@ void pref_best_offset_init(HWP* hwp) {
   hwp->hwp_info->enabled = TRUE;
 }
 
-/* Handle L2 cache miss */
+/* Handle L1 cache miss
+ * This is the main entry point for the prefetcher on cache misses.
+ * Updates RR table, performs offset learning, and issues prefetches.
+ */
 void pref_best_offset_ul1_miss(uns8 proc_id, Addr lineAddr, Addr loadPC,
                                uns32 global_hist) {
   if (!PREF_BEST_OFFSET_ON || proc_id >= NUM_CORES) {
     return;
   }
 
-  Pref_Best_Offset* bo = &best_offset_hwp[proc_id];
-
-  /* Process delay queue */
+  Pref_Best_Offset* bo = &best_offset_hwp[proc_id];  /* Process delay queue */
   dq_process(bo, cycle_count);
 
-  /* Add current miss to delay queue (will be added to RR table after delay) */
+  /* Add current miss to delay queue (will be added to RR left bank after 60-cycle delay)
+   * This simulates memory latency and is used to test prefetch timeliness. */
   dq_enqueue(bo, lineAddr, cycle_count);
 
-  /* Also add immediately to right bank for learning */
+  /* Also add immediately to right bank for offset learning
+   * The dual-bank design reduces hash collisions and improves learning accuracy. */
   rr_insert_right(bo, lineAddr);
 
-  /* Learn from this miss */
+  /* Learn from this miss by testing current candidate offset */
   learn_best_offset(bo, lineAddr);
 
   /* Issue prefetches */
   issue_prefetches(bo, proc_id, lineAddr);
 }
 
-/* Handle L2 cache hit */
+/* Handle L1 cache hit
+ * Processes delay queue and continues offset learning.
+ * Note: Does not update RR table (only misses/fills update the RR table per the paper).
+ */
 void pref_best_offset_ul1_hit(uns8 proc_id, Addr lineAddr, Addr loadPC,
                               uns32 global_hist) {
   if (!PREF_BEST_OFFSET_ON || proc_id >= NUM_CORES) {
@@ -325,10 +347,11 @@ void pref_best_offset_ul1_hit(uns8 proc_id, Addr lineAddr, Addr loadPC,
   /* Process delay queue */
   dq_process(bo, cycle_count);
 
-  /* Add to right bank for learning */
-  rr_insert_right(bo, lineAddr);
+  /* Note: Per the paper, we only update RR table on cache fills (misses), not on hits.
+   * Hits don't represent new data arriving in the cache, so they shouldn't be used
+   * for timeliness testing. However, we still learn from hits to advance the test offset. */
 
-  /* Learn from this hit too */
+  /* Learn from this hit to advance offset testing */
   learn_best_offset(bo, lineAddr);
 }
 

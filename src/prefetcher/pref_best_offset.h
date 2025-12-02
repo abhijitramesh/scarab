@@ -26,7 +26,7 @@
 #include "prefetcher/pref_common.h"
 
 /* Best-Offset Prefetcher Constants */
-#define BEST_OFFSET_OFFSETS 46  /* Number of candidate offsets to test */
+#define BEST_OFFSET_OFFSETS 80  /* Number of candidate offsets to test (40 pairs: ±1 to ±40) */
 #define BEST_OFFSET_MAX_OFFSET 40  /* Maximum offset value */
 #define BEST_OFFSET_RR_TAG_BITS 12  /* Tag bits for RR table */
 
